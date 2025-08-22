@@ -36,6 +36,10 @@ let currentSpeed = 0;
 let maxSpeed = 0.01;
 let acceleration = 0;
 
+// Arrow animation
+const ANIMATE_DURATION = 1000; // Time in ms
+let timeStart;
+
 function setup() {
     linear.width = LINEAR_WIDTH;
     linear.height = LINEAR_HEIGHT;
@@ -43,10 +47,10 @@ function setup() {
     galvanometer.width = GALVANOMETER_WIDTH;
     galvanometer.height = GALVANOMETER_HEIGHT;
 
-    calculateGalvanometerValue(wireAB);
     updateGalvanometer(0);
     updateLinear();
     updateWireLen(wireAB);
+    calculateGalvanometerValue(wireAB);
 }
 setup();
 
@@ -68,6 +72,22 @@ function turnOff() {
     turnBtn.innerHTML = 'Разомкнуть цепь';
     turnBtn.classList.add('btn-danger');
     turnBtn.classList.remove('btn-success');
+}
+
+function disableControls() {
+    turnBtn.classList.add('btn-secondary');
+    turnBtn.classList.remove('btn-success');
+    turnBtn.classList.remove('btn-danger');
+}
+
+function enableControls() {
+    turnBtn.classList.remove('btn-secondary');
+    if (isTurnOn) {
+        turnOff();
+    }
+    else {
+        turnOn();
+    }
 }
 
 function calcuteVolts(ampers, wireResist) {
@@ -159,27 +179,46 @@ document.onmouseup = function(event) {
     if (!isClicked) return;
     isClicked = false;
 }
-    
+
 function calculateGalvanometerValue(wireAB) {
     if (wireAB >= SOLENOID_LEN || wireAB <= 0) galvanometerValue = 0;
     else {
-	let coef1 = Math.cos(Math.PI-Math.tan(SOLENOID_RADIUS/wireAB));
-	let coef2 = Math.cos(Math.tan(SOLENOID_RADIUS/(SOLENOID_LEN-wireAB)));
-	let newGalvanometerValue = SETTINGS_COEF*(coef2-coef1);
+        let coef1 = Math.cos(Math.PI-Math.tan(SOLENOID_RADIUS/wireAB));
+        let coef2 = Math.cos(Math.tan(SOLENOID_RADIUS/(SOLENOID_LEN-wireAB)));
+        galvanometerValue = SETTINGS_COEF*(coef2-coef1);
 
-	// If electricity turn off -> then electricity in solenoid will have negative sign
-	if (!isTurnOn) galvanometerValue -= newGalvanometerValue;
-	else galvanometerValue += newGalvanometerValue;
+        // If electricity turn off -> then electricity in solenoid will have negative sign
+        if (!isTurnOn) galvanometerValue = -galvanometerValue;
+    }
+    animate();
+}
+
+function animate() {
+    timeStart = performance.now();
+    disableControls();
+    window.requestAnimationFrame(animateArrow);
+    enableControls();
+}
+
+function animateArrow(timestamp) {
+    let timeFraction = (timestamp - timeStart) / ANIMATE_DURATION;
+    let progress = timing(timeFraction);
+    if (progress >= 0) {
+        console.log(progress);
+        if (!isTurnOn) progress = -progress;
+        updateGalvanometer(progress);
+    }
+    if (timeFraction < 1) {
+        window.requestAnimationFrame(animateArrow);
+    }
+    else {
+        updateGalvanometer(0);
     }
 }
 
-// Arrow animation
-let lastTime = new Date().getTime();
-function animateArrow() {
-    window.requestAnimationFrame(animateArrow);
-    let dt = new Date().getTime() - lastTime;
-    lastTime = new Date().getTime();
-
-    updateGalvanometer(galvanometerValue);
+function timing(timeFraction) {
+    const ANIMATION_HALF = (ANIMATE_DURATION/1000)/2; // Convert to seconds and get half
+    let galvanometerMax = Math.abs(galvanometerValue); 
+    let a = galvanometerMax/(ANIMATION_HALF*ANIMATION_HALF);
+    return -a * (timeFraction-ANIMATION_HALF)*(timeFraction-ANIMATION_HALF) + galvanometerMax;
 }
-animateArrow();
