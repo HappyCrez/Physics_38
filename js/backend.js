@@ -239,4 +239,3 @@ function test() {
     }
     console.log(tableFormat);
 }
-test();
