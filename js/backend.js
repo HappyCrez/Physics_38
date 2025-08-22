@@ -1,18 +1,9 @@
-const AngleOffset = 0.7;
-
-const patrons = [];
-
 const length = document.getElementById('length');
 
-const battery_eds = 7.2734375, std_eds = 1.6, eds1 = 1.2, eds2 = 3.851, eds3 = 2.119;
-const edsVals = [std_eds, eds1, eds2, eds3];
-const edsBtns = [];
-let currEds = std_eds;
-
-const wire_resistivity = 1.12, wire_S = 0.075;      // both in 10^(-6)
-const wire_resDivedS = wire_resistivity / wire_S;   // it's divide, so extent doesn't matter
-const WIRE_OFFSET = 0.05;
-let wireAB = WIRE_OFFSET;
+const AMPERS = 0.3;
+const SOLENOID_RADIUS = 0.013;
+const SOLENOID_LEN = 0.34;
+const SETTINGS_COEF = 11;
 
 const linear = document.getElementById('linear');
 const linearCtx = linear.getContext('2d');
@@ -26,14 +17,24 @@ let isClicked = false;
 let clickPointX = 0, clickPointY = 0;
 let dx, x = 0;
 
+const WIRE_OFFSET = 0;
+let wireAB = WIRE_OFFSET;
+
 const galvanometer = document.getElementById('galvanometer');
 const galvanometerCtx = galvanometer.getContext('2d');
 
-const GALVANOMETER_WIDTH = 200;
-const GALVANOMETER_HEIGHT = 100;
+const GALVANOMETER_WIDTH = 600;
+const GALVANOMETER_HEIGHT = 60;
+const CENTER_X = GALVANOMETER_WIDTH/2;
 
 const turnBtn = document.getElementById('turnBtn');
 let isTurnOn = false;
+
+const ANGLE_OFFSET = 0.265;
+let galvanometerValue = 0;
+let currentSpeed = 0;
+let maxSpeed = 0.01;
+let acceleration = 0;
 
 function setup() {
     linear.width = LINEAR_WIDTH;
@@ -42,37 +43,29 @@ function setup() {
     galvanometer.width = GALVANOMETER_WIDTH;
     galvanometer.height = GALVANOMETER_HEIGHT;
 
-    edsBtns.push(document.getElementById('std_eds'));
-    edsBtns.push(document.getElementById('eds1'));
-    edsBtns.push(document.getElementById('eds2'));
-    edsBtns.push(document.getElementById('eds3'));
-    edsBtns.forEach((eds, idx) =>{
-        eds.addEventListener("mouseup", (event)=> {
-            currEds = edsVals[idx];
-            calculate();
-        });
-    });
-
-    calculate();
+    calculateGalvanometerValue(wireAB);
+    updateGalvanometer(0);
+    updateLinear();
+    updateWireLen(wireAB);
 }
 setup();
 
 turnBtn.addEventListener('click', (event) => {
     if (isTurnOn) turnOn();
     else turnOff();
-    calculate();
+    calculateGalvanometerValue(wireAB);
 });
 
 function turnOn() {
     isTurnOn = false;
-    turnBtn.innerHTML = 'Включить';
+    turnBtn.innerHTML = 'Замкнуть цепь';
     turnBtn.classList.remove('btn-danger');
     turnBtn.classList.add('btn-success');
 }
 
 function turnOff() {
     isTurnOn = true;
-    turnBtn.innerHTML = 'Выключить';
+    turnBtn.innerHTML = 'Разомкнуть цепь';
     turnBtn.classList.add('btn-danger');
     turnBtn.classList.remove('btn-success');
 }
@@ -81,63 +74,54 @@ function calcuteVolts(ampers, wireResist) {
     return ampers * wireResist;
 }
 
-function calcuteAmpers(resistAB, resistBC, batteryEds) {
-    let ampers = currEds/resistAB+currEds/resistBC-batteryEds/resistBC; 
-    return (Math.abs(ampers) > 0.04)? ampers : 0;
-}
+function updateGalvanometer(value) {
+    galvanometerCtx.beginPath();
+    galvanometerCtx.fillStyle = 'white';
+    galvanometerCtx.rect(0, 0, GALVANOMETER_WIDTH, GALVANOMETER_HEIGHT);
+    galvanometerCtx.fill();
+    galvanometerCtx.closePath();
+    
+    galvanometerCtx.beginPath();
+    galvanometerCtx.fillStyle = 'black';
+    galvanometerCtx.rect(1, 1, GALVANOMETER_WIDTH-1, GALVANOMETER_HEIGHT-1);
 
-function calculateWireResist(wireLen) {
-    return wireLen * wire_resDivedS;
+    const DASHES_CNT = 25
+    const DASHES_COEF = (CENTER_X-10)/DASHES_CNT;
+    let correctOffset;
+    for (let i = -DASHES_CNT; i <= DASHES_CNT; i++) {
+	galvanometerCtx.moveTo(CENTER_X+i*DASHES_COEF,10);
+	galvanometerCtx.lineTo(CENTER_X+i*DASHES_COEF,GALVANOMETER_HEIGHT-15);
+	if (i%5 != 0) continue;
+	if (i <= -10) correctOffset = -10;
+	else if (i < 0 || i >= 10) correctOffset = -6;
+	else correctOffset = -2;
+	galvanometerCtx.fillText(i,CENTER_X+i*DASHES_COEF+correctOffset,GALVANOMETER_HEIGHT-5);
+    }
+    galvanometerCtx.stroke();
+    galvanometerCtx.closePath();
+    
+    galvanometerCtx.beginPath();
+    galvanometerCtx.fillStyle = 'red';
+    galvanometerCtx.rect(CENTER_X+value*DASHES_COEF-2,10,5,GALVANOMETER_HEIGHT-25);
+    galvanometerCtx.fill();
+    galvanometerCtx.closePath();
 }
 
 function updateWireLen(len) {
     length.innerHTML = len + ' м';
 }
 
-function updateGalvanometer(angleRads) {
-    galvanometerCtx.beginPath();
-    galvanometerCtx.fillStyle = "white";
-    galvanometerCtx.rect(0, 0, GALVANOMETER_WIDTH, GALVANOMETER_HEIGHT);
-    galvanometerCtx.fill();
-    galvanometerCtx.closePath();
-    
-    galvanometerCtx.beginPath();
-    galvanometerCtx.fillStyle = "black";
-    // Bottom line
-    galvanometerCtx.rect(1, 1, GALVANOMETER_WIDTH-1, GALVANOMETER_HEIGHT-1);
-
-    // Arrow
-    galvanometerCtx.moveTo(GALVANOMETER_WIDTH/2, GALVANOMETER_HEIGHT);
-    galvanometerCtx.lineTo(GALVANOMETER_WIDTH/2-GALVANOMETER_WIDTH/2*Math.sin(angleRads), GALVANOMETER_HEIGHT-GALVANOMETER_HEIGHT*Math.cos(angleRads) + 20);
-    
-    // Nums and lines on galvanometer face
-    for (let x = 20; x < GALVANOMETER_WIDTH; x += 20) {
-        if (x == GALVANOMETER_WIDTH/2) galvanometerCtx.fillText(Math.abs(x-GALVANOMETER_WIDTH/2)/100, x-3, 20);
-        else galvanometerCtx.fillText(Math.abs(x-GALVANOMETER_WIDTH/2)/100, x-5, 20);
-        galvanometerCtx.moveTo(x, 30);
-        galvanometerCtx.lineTo(x, 40);
-    }
-    galvanometerCtx.stroke();
-    galvanometerCtx.fillText("K = 1.5", GALVANOMETER_WIDTH/2+20, GALVANOMETER_HEIGHT-10);
-    galvanometerCtx.closePath();
-
-    galvanometerCtx.beginPath();
-    galvanometerCtx.arc(GALVANOMETER_WIDTH/2, GALVANOMETER_HEIGHT, 10, Math.PI, 0);
-    galvanometerCtx.fill();
-    galvanometerCtx.closePath();
-}
-
 function updateLinear() {
     // clear rectangle
     linearCtx.beginPath();
-    linearCtx.fillStyle = "#FFFFFF";
+    linearCtx.fillStyle = 'white';
     linearCtx.rect(0, 0, LINEAR_WIDTH, LINEAR_HEIGHT);
     linearCtx.fill();
     linearCtx.closePath();
     
     // thumb move
     linearCtx.beginPath();
-    linearCtx.fillStyle = "#000000";
+    linearCtx.fillStyle = 'black';
     for (let i = 5; i <= 100; i += 5)
         linearCtx.fillText(i.toString(), i*LINEAR_WIDTH/105, LINEAR_HEIGHT / 2 + 5);
     linearCtx.rect(x, 0, THUMB_WIDTH, LINEAR_HEIGHT);
@@ -166,42 +150,36 @@ document.onmousemove = function (event) {
     if (x < 0) x = 0;
     if (x > RIGHT_THUMB_BOUND) x = RIGHT_THUMB_BOUND; 
     wireAB = (x/LINEAR_WIDTH + WIRE_OFFSET).toFixed(2);
-    calculate();
+
+    updateWireLen(wireAB);
+    updateLinear();
 }
 
 document.onmouseup = function(event) {
     if (!isClicked) return;
     isClicked = false;
 }
-
-// galvanometer
-const line = document.getElementById('line');
-
-function calculateAngle(angle) {
-    if (angle > Math.PI/2-AngleOffset) angle = Math.PI/2-AngleOffset;
-    if (angle < -Math.PI/2+AngleOffset) angle = -Math.PI/2+AngleOffset;
-    return angle;
-}
-
-// recalculate volts and ampers on every changed parametr 
-function calculate() {    
-    let resistAB = calculateWireResist(wireAB);
-    let resistBC = calculateWireResist(1-wireAB);
-    let ampers = isTurnOn ? calcuteAmpers(resistAB, resistBC, battery_eds) : 0;
-    let angle = calculateAngle(ampers);
-    console.log(ampers);
-    updateWireLen(wireAB);
-    updateLinear();
-    updateGalvanometer(angle);
-}
-
-// TODO::Animate arrow
-// let lastTime = new Date().getTime(); 
-// function animateArrow() {
-//     window.requestAnimationFrame(animateArrow);
-//     let dt = new Date().getTime() - lastTime;
-//     lastTime = new Date().getTime();
     
-//     console.log(dt);
-// }
-// animateArrow();
+function calculateGalvanometerValue(wireAB) {
+    if (wireAB >= SOLENOID_LEN || wireAB <= 0) galvanometerValue = 0;
+    else {
+	let coef1 = Math.cos(Math.PI-Math.tan(SOLENOID_RADIUS/wireAB));
+	let coef2 = Math.cos(Math.tan(SOLENOID_RADIUS/(SOLENOID_LEN-wireAB)));
+	let newGalvanometerValue = SETTINGS_COEF*(coef2-coef1);
+
+	// If electricity turn off -> then electricity in solenoid will have negative sign
+	if (!isTurnOn) galvanometerValue -= newGalvanometerValue;
+	else galvanometerValue += newGalvanometerValue;
+    }
+}
+
+// Arrow animation
+let lastTime = new Date().getTime();
+function animateArrow() {
+    window.requestAnimationFrame(animateArrow);
+    let dt = new Date().getTime() - lastTime;
+    lastTime = new Date().getTime();
+
+    updateGalvanometer(galvanometerValue);
+}
+animateArrow();
